@@ -365,6 +365,19 @@
   transition: all 0.25s ease;
   animation: ctrlResultSlideIn 0.4s ease-out;
   align-items: flex-start;
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+}
+
+button.ctrl-chat-result-card {
+  cursor: pointer;
+}
+
+:where(.ctrl-chat-result-card) span {
+  display: block;
 }
 
 @keyframes ctrlResultSlideIn {

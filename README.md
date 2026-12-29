@@ -12,21 +12,22 @@ npm install controller-chat
 
 ## Demo
 
-![controller-chat on redlightcam—homepage and search assistant](https://cdn.jsdelivr.net/npm/controller-chat/demo.png)
+![controller-chat on redlightcam, homepage and search assistant](https://cdn.jsdelivr.net/npm/controller-chat/demo.png)
 
-*[redlightcam](https://redlightcam.co) homepage with the controller search assistant—natural language search over events, showcase, and more.*
+*[redlightcam](https://redlightcam.co) homepage with the controller search assistant: natural language search over events, showcase, and more.*
 
 ## Quick Start
 
 ### Option 1: Keyword-only (no backend)
 
-Works out of the box—no API setup. Searches your `data` array locally.
+Works out of the box with no API setup. Searches your `data` array locally.
 
 ```jsx
 import { ControllerChat } from 'controller-chat';
 import 'controller-chat/styles.css';
 
 <ControllerChat
+  inline
   context="events"
   data={myEvents}
   onResultClick={(result) => navigate(`/events/${result.id}`)}
@@ -38,6 +39,9 @@ import 'controller-chat/styles.css';
   ]}
 />
 ```
+
+Without `inline` the widget is a full screen dialog that stays hidden until your own button opens it:
+`window.dispatchEvent(new Event('controller-open'))`. Minimized, it is a bar with an Expand button. Escape closes it.
 
 ### Option 2: With your own AI backend
 
@@ -55,13 +59,13 @@ Point the widget at your own API endpoints. Your backend handles RAG, LLM, or wh
 />
 ```
 
-The widget sends requests to the URLs you provide. **You host and control the backend**—nothing is built into the package.
+The widget sends requests to the URLs you provide. **You host and control the backend**. Nothing is built into the package.
 
 ---
 
 ## Llama 3 & Lightweight LLMs
 
-controller-chat pairs well with **Ollama** and **Llama 3** for local, privacy-friendly AI search—no API keys, no cloud calls.
+controller-chat pairs well with **Ollama** and **Llama 3** for local, privacy-friendly AI search with no API keys and no cloud calls.
 
 ### Why lightweight LLMs?
 
@@ -69,7 +73,7 @@ controller-chat pairs well with **Ollama** and **Llama 3** for local, privacy-fr
 |--------|-------------|
 | **Privacy** | Data stays on your machine or your server |
 | **Cost** | No per-token API fees |
-| **Speed** | Smaller models (1B–8B) run on laptops and small VMs |
+| **Speed** | Smaller models (1B to 8B) run on laptops and small VMs |
 | **Offline** | Works without internet once models are downloaded |
 
 ### Installing Ollama & Llama 3
@@ -117,22 +121,22 @@ controller-chat pairs well with **Ollama** and **Llama 3** for local, privacy-fr
 
 | URL | Method | Purpose |
 |-----|--------|---------|
-| `controllerApiUrl` | POST | Fast search—RAG, keyword, or hybrid. Body: `{ context, query, conversationHistory }`. Response: `{ text, results }`. |
+| `controllerApiUrl` | POST | Fast search: RAG, keyword, or hybrid. Body: `{ context, query, conversationHistory }`. Response: `{ text, results }`. |
 | `chatApiUrl` | POST | Streaming chat. Body: `{ message, context, sessionId, conversationHistory }`. Stream: `data: {"type":"token","content":"..."}` then `data: {"type":"done","sources":[...]}`. |
 
 Use relative paths like `/api/controller` and proxy them in your app (Vite, Next.js, etc.) to your backend. The package never knows your infrastructure.
 
 ## Context & extensibility
 
-`context` accepts **any string**—not just the built-in ones. Pass whatever fits your domain.
+`context` accepts **any string**, not just the built-in ones. Pass whatever fits your domain.
 
 | Context | Keyword-only behavior |
 |---------|------------------------|
-| `events` | Event-specific: filters past dates, deduplicates, "list all" support |
+| `events` | Event-specific: filters past dates (a show with an `endDate` stays until it is over), soonest first, one per title and city, "list all" support. "today", "tomorrow", "this weekend", "this week" and "next month" are read as dates; events with no `YYYY-MM-DD` date are left out of those. An event the query names by its title is found on any day |
 | `showcase`, `products`, `software` | Pre-tuned suggestion chips; generic item search (title, name, description, tags) |
 | *Any other string* | Same as showcase: generic item search. Use `suggestionChips` to customize quick actions |
 
-**Custom contexts** (e.g. `articles`, `recipes`, `inventory`): your backend receives the context in every request. Use it to route queries, switch RAG collections, or tailor responses. The client fallback searches `data` using `title`, `name`, `description`, `tags`, `category`—format your items accordingly.
+**Custom contexts** (e.g. `articles`, `recipes`, `inventory`): your backend receives the context in every request. Use it to route queries, switch RAG collections, or tailor responses. The client fallback searches `data` using `title`, `name`, `description`, `tags`, `category`, format your items accordingly.
 
 ```jsx
 <ControllerChat
@@ -150,7 +154,7 @@ Use relative paths like `/api/controller` and proxy them in your app (Vite, Next
 
 | Prop | Type | Default | Description |
 |------|------|---------|-------------|
-| `context` | `string` | `'events'` | Search context—any string. Built-in: `events`, `showcase`, `products`, `software`. Custom: pass your domain (e.g. `recipes`, `articles`). |
+| `context` | `string` | `'events'` | Search context: any string. Built-in: `events`, `showcase`, `products`, `software`. Custom: pass your domain (e.g. `recipes`, `articles`). |
 | `data` | `Array` | `[]` | Items to search (events, products, etc.) |
 | `inline` | `boolean` | `false` | Inline mode (no floating button) |
 | `onResultClick` | `(result) => void` | - | Called when user clicks a result |
@@ -192,7 +196,7 @@ npm run build      # vite build → dist/index.js
 ```
 
 `prepublishOnly` runs the build, so `npm publish` cannot ship a stale `dist/`. React
-is a peer dependency — install it in the host app, not here, or you get two copies of
+is a peer dependency: install it in the host app, not here, or you get two copies of
 React and hooks that fail at runtime for reasons that look nothing like the cause.
 
 ## Decisions of record
@@ -208,7 +212,7 @@ React and hooks that fail at runtime for reasons that look nothing like the caus
   during evaluation.
 
 * **You supply the API URL; the component never hard-codes a provider.** It talks to
-  whatever endpoint you point it at — your own service, or a local Ollama running
+  whatever endpoint you point it at: your own service, or a local Ollama running
   Llama 3. Pinning a vendor into a UI component would make it a client for that
   vendor rather than a chat surface.
 

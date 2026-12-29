@@ -11,10 +11,14 @@ export function cleanText(html) {
     .replace(/&#0*38;/g, '&')
     .replace(/&hellip;/g, '...')
     .replace(/&nbsp;/g, ' ')
-    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(parseInt(n, 10)))
+    .replace(/&(quot|apos|lt|gt);/g, (_, n) => ({ quot: '"', apos: "'", lt: '<', gt: '>' }[n]))
+    .replace(/&#(?:x([0-9a-f]{1,6})|(\d{1,7}));/gi, (raw, hex, dec) => {
+      const code = hex ? parseInt(hex, 16) : Number(dec);
+      return code <= 0x10FFFF ? String.fromCodePoint(code) : raw;
+    })
     .replace(/\\n/g, ' ');
   s = s.replace(/[\u200B-\u200D\uFEFF]/g, '');
-  s = s.replace(/[\u0000-\u001F\u007F-\u009F]/g, '');
+  s = s.replace(/[\u0000-\u001F\u007F-\u009F]/g, ' ');   // a line break separates words
   s = s.replace(/[\u{1F300}-\u{1F9FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}\u{1F000}-\u{1F02F}\u{1F0A0}-\u{1F0FF}\u{FE00}-\u{FE0F}]/gu, '');
   return s.trim().replace(/\s+/g, ' ');
 }

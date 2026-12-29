@@ -7,7 +7,9 @@ import { resolve } from 'path';
 export default defineConfig(({ command }) => {
   if (command === 'build') process.env.NODE_ENV = 'production';
   return {
-  plugins: [react()],
+  // Classic: JSX becomes React.createElement, so there is no jsx-runtime. Bundled, React 18's crashes on React 19;
+  // external, webpack 5 and Node ESM cannot resolve it on React 17.
+  plugins: [react({ jsxRuntime: 'classic' })],
   build: {
     lib: {
       entry: resolve(__dirname, 'src/index.js'),
