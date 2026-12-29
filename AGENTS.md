@@ -4,12 +4,12 @@ Your goal is **less code, higher confidence**—not maximizing lines changed. Op
 
 ## 1. Repository Context
 - **Stack & runtime:** React component library (ES modules, JSX) built with Vite; `react` and `react-dom` are peer dependencies; npm ships `dist/`. Node 22 in CI.
-- **Package manager:** npm. No lockfile is committed.
+- **Package manager:** npm. One `package-lock.json`, committed.
 - **Install command:** `npm install --include=dev` (Vite, React and the React plugin are devDependencies).
 - **Build command:** `npm run build` (`vite build`, output in `dist/`, gitignored); `prepublishOnly` runs it.
 - **Run locally & health check:** no CLI: a clean `npm run build` that writes `dist/index.js` is the health check.
-- **Test (single file/test):** none: there are no unit tests yet.
-- **Test (full suite):** `npm run build`, then `bash .rise-gate` (release checks, then `node --check` on every tracked `.js` file).
+- **Test (single file/test):** `npm test` (`node test.mjs`): the search, the text helpers, and the widget and its requests on React's server renderer.
+- **Test (full suite):** `npm run build`, then `bash .rise-gate` (release checks, `node --check` on every tracked `.js` file, then `test.mjs`).
 - **Lint command:** none configured.
 - **Typecheck / format command:** none configured.
 - **Database / migrations (if any):** none.

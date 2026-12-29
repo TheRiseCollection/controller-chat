@@ -7,22 +7,38 @@ const EMPTY_ARRAY = [];
 import { search as controllerSearch } from './controllerSearchService.js';
 import { getClientFallbackResponse } from './keywordSearch.js';
 
+const SEARCH_TIMEOUT_MS = 30000;
+const CHAT_TIMEOUT_MS = 60000;   // with nothing new from the server; a model can take a while to start
+
+/** A signal that aborts `ms` after the last touch(). */
+function idleTimeout(ms, controller = new AbortController()) {
+  let timer;
+  const stop = () => clearTimeout(timer);
+  const touch = () => { stop(); timer = setTimeout(() => controller.abort(), ms); };
+  touch();
+  return { signal: controller.signal, touch, stop };
+}
+
 async function fetchControllerApi(controllerApiUrl, { context, query, conversationHistory = [] }) {
   if (!controllerApiUrl) return null;
+  const limit = idleTimeout(SEARCH_TIMEOUT_MS);
   try {
     const res = await fetch(controllerApiUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ context, query: query.trim(), conversationHistory }),
+      signal: limit.signal,
     });
     if (!res.ok) return null;
     const data = await res.json();
-    if (data?.text) {
-      return { text: data.text, results: Array.isArray(data.results) ? data.results : [] };
+    if (typeof data?.text === 'string' && data.text.trim()) {
+      return { text: data.text, results: Array.isArray(data.results) ? data.results.filter(Boolean) : [] };
     }
     return null;
   } catch {
     return null;
+  } finally {
+    limit.stop();
   }
 }
 
@@ -63,8 +79,9 @@ export function useChat(opts = {}) {
       setStreamingText('');
       setIsStreaming(true);
       if (isChatApiEnabled) {
+        const controller = new AbortController();
+        const limit = idleTimeout(CHAT_TIMEOUT_MS, controller);
         try {
-          const controller = new AbortController();
           abortRef.current = controller;
           const res = await fetch(chatApiUrl, {
             method: 'POST',
@@ -88,42 +105,32 @@ export function useChat(opts = {}) {
           let buffer = '';
           let fullText = '';
           let finalSources = [];
+          const handleEvent = (event) => {
+            const json = event.split(/\r?\n/).filter(l => l.startsWith('data:')).map(l => l.slice(5)).join('\n');
+            let parsed;
+            try { parsed = JSON.parse(json); } catch { return; }
+            if (parsed?.type === 'token' && parsed.content) {
+              fullText += parsed.content;
+              setStreamingText(fullText);
+              onToken?.(parsed.content, fullText);
+            } else if (parsed?.type === 'done') {
+              finalSources = Array.isArray(parsed.sources) ? parsed.sources.filter(Boolean) : [];
+              if (fullText.trim()) onDone?.({ text: fullText, sources: finalSources });
+            } else if (parsed?.type === 'error') throw new Error(parsed.error || 'Chat error');
+          };
           while (true) {
             const { done, value } = await reader.read();
             if (done) break;
+            limit.touch();
             buffer += decoder.decode(value, { stream: true });
-            const lines = buffer.split('\n\n');
-            buffer = lines.pop() || '';
-            for (const line of lines) {
-              if (line.startsWith('data: ')) {
-                try {
-                  const parsed = JSON.parse(line.slice(6));
-                  if (parsed.type === 'token' && parsed.content) {
-                    fullText += parsed.content;
-                    setStreamingText(fullText);
-                    onToken?.(parsed.content, fullText);
-                  } else if (parsed.type === 'done') {
-                    finalSources = parsed.sources || [];
-                    onDone?.({ text: fullText, sources: finalSources });
-                  } else if (parsed.type === 'error') throw new Error(parsed.error || 'Chat error');
-                } catch (parseErr) {
-                  if (parseErr instanceof SyntaxError) continue;
-                  throw parseErr;
-                }
-              }
-            }
+            const events = buffer.split(/\r?\n\r?\n/);
+            buffer = events.pop() || '';
+            events.forEach(handleEvent);
           }
-          if (buffer.trim() && buffer.startsWith('data: ')) {
-            try {
-              const parsed = JSON.parse(buffer.slice(6).trim());
-              if (parsed.type === 'done') {
-                finalSources = parsed.sources || [];
-                onDone?.({ text: fullText, sources: finalSources });
-              }
-            } catch {}
-          }
+          handleEvent(buffer);   // the last event may come without its blank line
           setIsStreaming(false);
           abortRef.current = null;
+          if (!fullText.trim()) return null;   // no answer: the caller falls back to the local search
           return { text: fullText, sources: finalSources };
         } catch (err) {
           abortRef.current = null;
@@ -131,6 +138,8 @@ export function useChat(opts = {}) {
           if (err.name === 'AbortError') return null;
           setError(err.message);
           return null;
+        } finally {
+          limit.stop();
         }
       }
       setIsStreaming(false);

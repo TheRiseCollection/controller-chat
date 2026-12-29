@@ -1,9 +1,11 @@
 /**
  * Unbranded conversational search widget. Keyword-only or optional AI.
  */
+import * as React from 'react';
 import { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useFocusTrap } from './useFocusTrap.js';
+import { DEFAULT_SUGGESTION_CHIPS } from './suggestionChips.js';
 import { useChat } from './useChat.js';
 import { cleanText } from './cleanText.js';
 import { formatControllerText } from './formatControllerText.js';
@@ -14,34 +16,22 @@ const MAX_DISPLAYED_EVENTS = 8;
 const MAX_DISPLAYED_SHOWCASE = 6;
 const MAX_DISPLAYED_MIXED = 10;
 
-const DEFAULT_SUGGESTION_CHIPS = {
-  events: [
-    { label: 'Upcoming Events', query: 'upcoming events' },
-    { label: 'This Weekend', query: 'this weekend' },
-  ],
-  products: [
-    { label: 'What can I buy?', query: 'what products can I buy' },
-    { label: 'Browse store', query: 'show me products' },
-  ],
-  showcase: [
-    { label: 'Search', query: 'search' },
-  ],
-  software: [
-    { label: 'controller', query: 'controller' },
-    { label: 'Keep On Trucking', query: 'keep on trucking' },
-  ],
-  default: [
-    { label: 'Search', query: 'search' },
-    { label: 'Show all', query: 'show all' },
-  ],
-};
-
 const DEFAULT_WELCOME_MESSAGES = [
   "How can I help? What are you looking for?",
   "Ask me anything—I'll help you find what you need.",
 ];
 
 const EMPTY_ARRAY = [];
+
+/** The address if it is a web page, else null: a javascript: address in a result must never run. */
+export function webUrl(url) {
+  if (!url) return null;
+  try {
+    return ['http:', 'https:'].includes(new URL(url, window.location.href).protocol) ? url : null;
+  } catch {
+    return null;
+  }
+}
 
 const defaultAvatarSvg = () => (
   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -73,8 +63,8 @@ export default function ControllerChat({
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
   const initialIsMobile = typeof window !== 'undefined' && window.innerWidth <= 768;
-  const [isOpen, setIsOpen] = useState(inline ? true : false);
-  const [isMinimized, setIsMinimized] = useState(inline ? true : false);
+  const [isOpen, setIsOpen] = useState(inline);
+  const [isMinimized, setIsMinimized] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(!inline && !initialIsMobile);
   const [isMobile, setIsMobile] = useState(initialIsMobile);
   const [isTyping, setIsTyping] = useState(false);
@@ -133,7 +123,8 @@ export default function ControllerChat({
   }, [isOpen, isMobile, isMinimized, inline, messages.length, welcomeMessages]);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    // Not for the welcome message: an inline chat must not pull the page down to itself on load.
+    if (messages.length > 1) messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
   useEffect(() => {
@@ -146,11 +137,11 @@ export default function ControllerChat({
   }, [isTyping]);
 
   useEffect(() => {
-    if (isOpen && inputRef.current) {
+    if (isOpen && (!inline || isFullscreen) && inputRef.current) {
       const t = setTimeout(() => inputRef.current?.focus(), 100);
       return () => clearTimeout(t);
     }
-  }, [isOpen]);
+  }, [isOpen, inline, isFullscreen]);
 
   useEffect(() => {
     if (input.trim().length <= 1 || isTyping) {
@@ -187,10 +178,11 @@ export default function ControllerChat({
     if (e && typeof e.preventDefault === 'function') e.preventDefault();
     const raw = (queryText || input).trim();
     if (!raw || isTyping) return;
-    const userMessage = funnyCurseFilter(raw);
+    // A phone's keyboard would cover the answer. Elsewhere the next question can be typed at once.
+    if (isMobile) inputRef.current?.blur(); else inputRef.current?.focus();
     setInput('');
     setShowSuggestions(false);
-    const userMsg = { type: 'user', text: userMessage, timestamp: new Date() };
+    const userMsg = { type: 'user', text: raw, timestamp: new Date() };
     const conversationHistory = messages.map(m => ({ type: m.type, text: m.text }));
     setMessages(prev => [...prev, userMsg]);
     typingStartedAtRef.current = Date.now();
@@ -202,13 +194,13 @@ export default function ControllerChat({
       else setTimeout(() => setIsTyping(false), MIN_TYPING_DISPLAY_MS - elapsed);
     };
 
-    const fastResult = await tryFastPath({ message: userMessage, conversationHistory });
+    const fastResult = await tryFastPath({ message: raw, conversationHistory });
     if (fastResult) {
       setMessages(prev => [...prev, { type: 'bot', text: fastResult.text, results: fastResult.results || [], timestamp: new Date() }]);
       ensureMinTypingDisplay();
       setCurrentResults(fastResult.results || []);
       if (onResultsChange) onResultsChange(fastResult.results || []);
-      if (isMobile && fastResult.results?.length) {
+      if (isMobile && onResultsChange && fastResult.results?.length) {
         setTimeout(() => { setIsMinimized(true); setIsFullscreen(false); setIsOpen(true); }, 400);
       }
       return;
@@ -241,7 +233,7 @@ export default function ControllerChat({
     let result;
     try {
       result = await runWithFallback({
-        message: userMessage,
+        message: raw,
         conversationHistory,
         onToken,
         onDone,
@@ -270,8 +262,21 @@ export default function ControllerChat({
       if (onResultsChange) onResultsChange(result.results || []);
     }
     ensureMinTypingDisplay();
-    if (isMobile && result?.results?.length) {
+    if (isMobile && onResultsChange && result?.results?.length) {
       setTimeout(() => { setIsMinimized(true); setIsFullscreen(false); setIsOpen(true); }, 400);
+    }
+  };
+
+  const resultUrl = (result) => webUrl(result.url || (result.type === 'product' ? viewAllUrl : null));
+
+  // Escape puts away the suggestions first, then the full screen: an inline chat goes back into the page, the other one closes.
+  const handleEscape = e => {
+    if (e.key !== 'Escape' || (!showSuggestions && !isFullscreen)) return;
+    e.stopPropagation();
+    if (showSuggestions) setShowSuggestions(false);
+    else {
+      setIsFullscreen(false);
+      if (!inline) setIsOpen(false);
     }
   };
 
@@ -281,7 +286,7 @@ export default function ControllerChat({
       setTimeout(() => { setIsMinimized(true); setIsFullscreen(false); setIsOpen(true); }, 300);
       return;
     }
-    const target = result.url || (result.type === 'product' ? viewAllUrl : null);
+    const target = resultUrl(result);
     if (target) {
       window.location.href = target;
       setTimeout(() => { setIsMinimized(true); setIsFullscreen(false); setIsOpen(true); }, 300);
@@ -302,14 +307,16 @@ export default function ControllerChat({
   const maxDisplayed = context === 'events' ? MAX_DISPLAYED_EVENTS : context === 'showcase' ? MAX_DISPLAYED_SHOWCASE : MAX_DISPLAYED_MIXED;
   const resultsSlice = (arr) => (arr || []).slice(0, maxDisplayed);
 
+  const isDialog = !inline && !isMinimized;
   const chatWindow = (
     <div
       className={`ctrl-chat-window ${inline ? 'ctrl-chat-inline' : ''} ${isMinimized ? 'ctrl-chat-minimized' : ''} ${isFullscreen ? 'ctrl-chat-fullscreen' : ''}`}
       data-inline={inline ? 'true' : 'false'}
       data-fullscreen={isFullscreen ? 'true' : 'false'}
-      role={!inline ? 'dialog' : undefined}
-      aria-modal={!inline ? 'true' : undefined}
-      aria-labelledby={!inline ? 'ctrl-chat-title' : undefined}
+      onKeyDown={handleEscape}
+      role={isDialog ? 'dialog' : undefined}
+      aria-modal={isDialog ? 'true' : undefined}
+      aria-labelledby={isDialog ? 'ctrl-chat-title' : undefined}
       ref={!inline ? dialogRef : undefined}
       style={
         isFullscreen
@@ -366,7 +373,7 @@ export default function ControllerChat({
       </div>
 
       {!isMinimized && (isOpen || inline) && (
-        <div className="ctrl-chat-messages">
+        <div className="ctrl-chat-messages" role="log">
           {messages.map((msg, idx) => (
             <div key={idx} className={`ctrl-chat-message ctrl-chat-message-${msg.type}`}>
               {msg.type === 'bot' && (
@@ -374,43 +381,47 @@ export default function ControllerChat({
               )}
               <div className="ctrl-chat-message-content ctrl-chat-message-content--bot">
                 <p className="ctrl-chat-message-text">
-                  {msg.text ? formatControllerText(funnyCurseFilter(msg.text)) : ''}
+                  {msg.text ? formatControllerText(msg.type === 'user' ? funnyCurseFilter(msg.text) : msg.text) : ''}
                 </p>
                 {msg.results && msg.results.length > 0 && (
                   <>
                     <div className="ctrl-chat-results">
-                      {resultsSlice(msg.results).map(result => (
-                        <div
-                          key={result.id ?? idx}
+                      {resultsSlice(msg.results).map((result, i) => {
+                        // Spans: a button may hold no blocks. One with nothing to open is plain text.
+                        const opens = onResultClick || resultUrl(result);
+                        const Card = opens ? 'button' : 'div';
+                        return (
+                        <Card
+                          key={result.id ?? i}
                           className="ctrl-chat-result-card"
-                          onClick={() => handleResultClick(result)}
-                          style={{ cursor: 'pointer' }}
+                          {...(opens ? { type: 'button', onClick: () => handleResultClick(result) } : {})}
                         >
-                          <div className="ctrl-chat-result-info">
-                            <div className="ctrl-chat-result-name">
-                              {funnyCurseFilter(cleanText(result.title || result.name || ''))}
-                            </div>
+                          <span className="ctrl-chat-result-info">
+                            <span className="ctrl-chat-result-name">
+                              {cleanText(result.title || result.name || '')}
+                            </span>
                             {result.title && (result.displayDate || result.time) && (
-                              <div className="ctrl-chat-result-meta">
+                              <span className="ctrl-chat-result-meta">
                                 {[result.displayDate, result.time].filter(Boolean).join(' · ')}
-                              </div>
+                              </span>
                             )}
                             {!result.title && result.type && (
-                              <div className="ctrl-chat-result-type">{result.type}</div>
+                              <span className="ctrl-chat-result-type">{result.type}</span>
                             )}
                             {result.title && (result.location || result.city) && (
-                              <div className="ctrl-chat-result-location">
-                                {funnyCurseFilter(cleanText(result.location || result.city))}
-                              </div>
+                              <span className="ctrl-chat-result-location">
+                                {cleanText(result.location || result.city)}
+                              </span>
                             )}
                             {result.description && (
-                              <div className="ctrl-chat-result-desc">
-                                {funnyCurseFilter(cleanText(result.description))}
-                              </div>
+                              <span className="ctrl-chat-result-desc">
+                                {cleanText(result.description)}
+                              </span>
                             )}
-                          </div>
-                        </div>
-                      ))}
+                          </span>
+                        </Card>
+                        );
+                      })}
                     </div>
                     {msg.results.length > maxDisplayed && viewAllUrl && (
                       <a href={viewAllUrl} className="ctrl-chat-view-all">
@@ -475,7 +486,7 @@ export default function ControllerChat({
               }}
               placeholder={placeholder}
               className="ctrl-chat-input"
-              disabled={isTyping}
+              readOnly={isTyping}
               aria-label="Search"
               id="ctrl-chat-input"
             />
@@ -511,7 +522,7 @@ export default function ControllerChat({
     </div>
   );
 
-  const shouldRender = (inline && !isMinimized) || (!inline && isOpen && !isMinimized);
+  const shouldRender = inline || isOpen;   // minimized is a bar with an Expand button
   return (
     <>
       {shouldRender &&
